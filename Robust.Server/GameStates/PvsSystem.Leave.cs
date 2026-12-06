@@ -47,6 +47,10 @@ internal sealed partial class PvsSystem
         if (session.DisableCulling || session.Session.Status != SessionStatus.InGame)
             return;
 
+        // CMU14: A disconnected session no longer consumes visibility updates.
+        if (session.Channel is { IsConnected: false })
+            return;
+
         if (session.LastSent == null)
             return;
 

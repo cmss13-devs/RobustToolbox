@@ -516,6 +516,13 @@ public abstract partial class SharedPhysicsSystem
                 continue;
             }
 
+            // CMU14: Releasing a fixture from its broadphase invalidates its pending contacts.
+            if (fixtureA.ProxyCount == 0 || fixtureB.ProxyCount == 0)
+            {
+                DestroyContact(contact);
+                continue;
+            }
+
             if (indexA >= fixtureA.Proxies.Length)
             {
                 Log.Error($"Found invalid contact index of {indexA} on {contact.FixtureAId} / {ToPrettyString(uidA)}, expected {fixtureA.Proxies.Length}");
