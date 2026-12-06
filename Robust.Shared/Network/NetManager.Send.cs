@@ -57,9 +57,10 @@ public sealed partial class NetManager
     {
         if (!channel.IsConnected)
         {
-            // CMU14: A parallel PVS leave job can finish after this session disconnects.
+            // CMU14: Parallel PVS state and leave jobs can finish after the session disconnects.
             // Its visibility update belongs exclusively to the closed connection.
-            if (message is Messages.MsgStateLeavePvs)
+            // if (message is Messages.MsgStateLeavePvs) // CMU14
+            if (message is Messages.MsgState or Messages.MsgStateLeavePvs)
                 return;
 
             _logger.Error(
