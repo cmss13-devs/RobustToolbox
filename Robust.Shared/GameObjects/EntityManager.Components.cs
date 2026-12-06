@@ -745,7 +745,9 @@ namespace Robust.Shared.GameObjects
                 DebugTools.Assert(component.Networked == reg.Networked);
                 if (reg.NetID != null)
                 {
-                    if (!metadata.NetComponents.Remove(reg.NetID.Value))
+                    // CMU14: AddComponent only registers synchronized instances.
+                    // if (!metadata.NetComponents.Remove(reg.NetID.Value))
+                    if (!metadata.NetComponents.Remove(reg.NetID.Value) && component.NetSyncEnabled)
                         _sawmill.Error($"Entity {ToPrettyString(entityUid, metadata)} did not have {component.GetType().Name} in its networked component dictionary during component deletion.");
 
                     if (component.NetSyncEnabled)

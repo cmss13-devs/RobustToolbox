@@ -57,6 +57,11 @@ public sealed partial class NetManager
     {
         if (!channel.IsConnected)
         {
+            // CMU14: A parallel PVS leave job can finish after this session disconnects.
+            // Its visibility update belongs exclusively to the closed connection.
+            if (message is Messages.MsgStateLeavePvs)
+                return;
+
             _logger.Error(
                 $"Tried to send message \"{message}\" to disconnected channel {channel}\n{Environment.StackTrace}");
             return;
