@@ -51,6 +51,7 @@ internal sealed partial class PvsSystem
             {
                 StateStream = stateStream,
                 ForceSendReliably = data.ForceSendReliably,
+                DeliveryMtu = data.Session.Channel.CurrentMtu,
                 CompressionContext = ctx
             };
 
