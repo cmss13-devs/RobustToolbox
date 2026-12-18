@@ -242,23 +242,26 @@ namespace Robust.Server.GameObjects
             _queue.Add((++_incomingMsgSequence, message));
         }
 
+        internal static bool TryRecordSequence(Dictionary<ICommonSession, uint> sequences,
+            ICommonSession player, MsgEntity message)
+        {
+            // Channel lookup uses the user ID, which can be reused by a reconnect.
+            if (!ReferenceEquals(player.Channel, message.MsgChannel) ||
+                !sequences.TryGetValue(player, out var last))
+                return false;
+
+            if (message.Sequence > last)
+                sequences[player] = message.Sequence;
+
+            return true;
+        }
+
         private void DispatchEntityNetworkMessage(MsgEntity message)
         {
-            // Don't try to retrieve the session if the client disconnected
-            if (!message.MsgChannel.IsConnected)
-            {
+            if (!message.MsgChannel.IsConnected ||
+                !_playerManager.TryGetSessionByChannel(message.MsgChannel, out var player) ||
+                !TryRecordSequence(_lastProcessedSequencesCmd, player, message))
                 return;
-            }
-
-            var player = _playerManager.GetSessionByChannel(message.MsgChannel);
-
-            if (message.Sequence != 0)
-            {
-                if (_lastProcessedSequencesCmd[player] < message.Sequence)
-                {
-                    _lastProcessedSequencesCmd[player] = message.Sequence;
-                }
-            }
 
 #if EXCEPTION_TOLERANCE
             try
