@@ -1,5 +1,6 @@
 // CMU14: exercise loss and latency independently of the local machine's network.
 using System.Numerics;
+using Lidgren.Network; // CMU14
 using Moq;
 using NUnit.Framework;
 using Robust.Server.GameStates;
@@ -22,6 +23,25 @@ public sealed class CMUStateRecoveryTest : RobustIntegrationTest
     {
         var channel = Mock.Of<INetChannel>(c => c.Ping == ping);
         return new PvsSession(Mock.Of<ICommonSession>(p => p.Channel == channel), memory);
+    }
+
+    // CMU14
+    [Test]
+    public void LocalDropsAccelerateOnlyTheBlockedSession()
+    {
+        using var memory = new ResizableMemoryRegion<PvsData>(3, 3);
+        var session = Create(memory, 300);
+        var healthy = Create(memory, 300);
+        session.LastReceivedAck = healthy.LastReceivedAck = new(100);
+        for (var i = 0; i < 4; i++)
+            session.SendFeedback.Record(true);
+        Assert.That(PvsSystem.SelectDelivery(session, new(106), 30, 60), Is.EqualTo(PvsDelivery.Unreliable));
+        session.SendFeedback.Record(true);
+        Assert.That(PvsSystem.SelectDelivery(session, new(105), 30, 60), Is.EqualTo(PvsDelivery.Unreliable));
+        Assert.That(PvsSystem.SelectDelivery(session, new(106), 30, 60), Is.EqualTo(PvsDelivery.Forced));
+        Assert.That(PvsSystem.SelectDelivery(healthy, new(106), 30, 60), Is.EqualTo(PvsDelivery.Unreliable));
+        session.SendFeedback.Record(false);
+        Assert.That(PvsSystem.SelectDelivery(session, new(107), 30, 60), Is.EqualTo(PvsDelivery.Unreliable));
     }
 
     [TestCase(30, 5)]
@@ -81,7 +101,11 @@ public sealed class CMUStateRecoveryTest : RobustIntegrationTest
     [TestCase(7, true, 1)]   // Ordinary updates resume before the reliable recovery arrives.
     [TestCase(15, false, 2)] // Only reliable recovery packets get through.
     [TestCase(15, true, 1)]  // No ACKs at all. Do not flood the connection with retries.
-    public async Task ClientReceivesMovementAfterDroppedDeltas(int lostTicks, bool withholdRecovery, int expectedReliable)
+    // CMU14: local saturation immediately, or after losing the first recovery in transit.
+    [TestCase(15, false, 1, true)]
+    [TestCase(15, true, 2, true)]
+    public async Task ClientReceivesMovementAfterDroppedDeltas(int lostTicks, bool withholdRecovery, int expectedReliable,
+        bool localDrops = false)
     {
         await using var pair = await StartConnectedPair();
         var (client, server) = pair;
@@ -108,13 +132,30 @@ public sealed class CMUStateRecoveryTest : RobustIntegrationTest
         Assert.That(transform.LocalPosition, Is.EqualTo(Vector2.Zero));
         var sent = 0;
         var reliable = 0;
+        var forced = 0; // CMU14
         await server.WaitPost(() =>
         {
+            var pvs = server.System<PvsSystem>().PlayerData[viewer]; // CMU14
             net.DropOutgoing = message =>
             {
                 if (message is not MsgState state)
                     return false;
                 sent++;
+                // CMU14: simulate Lidgren's local result separately from loss in transit.
+                if (localDrops)
+                {
+                    // Lose packets in transit until the ordinary recovery, if requested.
+                    // Then reject unreliable sends locally until the forced baseline arrives.
+                    var blocked = !withholdRecovery || reliable > 0;
+                    var rejected = blocked && forced == 0 && !state.ShouldSendReliably();
+                    state.RecordSendResult(rejected ? NetSendResult.Dropped : NetSendResult.Sent);
+                    if (pvs.Delivery == PvsDelivery.Forced)
+                        forced++;
+                    if (state.ShouldSendReliably())
+                        reliable++;
+                    return forced == 0;
+                }
+
                 if (state.ShouldSendReliably())
                 {
                     reliable++;
@@ -128,7 +169,12 @@ public sealed class CMUStateRecoveryTest : RobustIntegrationTest
         await RunTicksSync(server, client, 15);
         Assert.That(sent, Is.EqualTo(15));
         Assert.That(reliable, Is.EqualTo(expectedReliable));
-        if (withholdRecovery && lostTicks == sent)
+        if (localDrops) // CMU14
+        {
+            Assert.That(forced, Is.EqualTo(1));
+            await RunTicksSync(server, client, 10);
+        }
+        else if (withholdRecovery && lostTicks == sent)
         {
             Assert.That(transform.LocalPosition, Is.EqualTo(Vector2.Zero));
             await RunTicksSync(server, client, 10);

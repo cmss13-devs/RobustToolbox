@@ -73,6 +73,11 @@ internal sealed partial class PvsSystem
         if (session.RequestedFull || now > session.LastReceivedAck + (uint) threshold)
             return PvsDelivery.Forced;
 
+        // CMU14: a saturated unreliable window can discard every large delta. Use the
+        // existing forced baseline path once the same baseline is at least six ticks old.
+        if (session.SendFeedback.NeedsRecovery && now > session.LastReceivedAck + 5u)
+            return PvsDelivery.Forced;
+
         if (session.ConfirmedTick != session.LastReceivedAck || session.LastRecoveryFrom == session.LastReceivedAck)
             return PvsDelivery.Unreliable;
 

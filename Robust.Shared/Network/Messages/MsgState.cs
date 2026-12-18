@@ -28,6 +28,27 @@ namespace Robust.Shared.Network.Messages
 
         internal bool HasWritten;
 
+        // CMU14: local send feedback only. Encryption workers can finish after the PVS job.
+        internal sealed class SendFeedback
+        {
+            private int _drops;
+            internal bool NeedsRecovery => System.Threading.Volatile.Read(ref _drops) >= 5;
+
+            internal void Record(bool dropped)
+            {
+                if (dropped)
+                    System.Threading.Interlocked.Increment(ref _drops);
+                else
+                    System.Threading.Interlocked.Exchange(ref _drops, 0);
+            }
+        }
+
+        internal SendFeedback Feedback;
+        internal void RecordSendResult(NetSendResult result)
+        {
+            Feedback?.Record(result == NetSendResult.Dropped && !ShouldSendReliably());
+        }
+
         internal bool ForceSendReliably;
 
         // CMU14: server-prepared bytes let the packet allocate its exact capacity. These are not wire fields.

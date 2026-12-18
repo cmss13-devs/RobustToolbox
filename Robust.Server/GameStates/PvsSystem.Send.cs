@@ -51,6 +51,7 @@ internal sealed partial class PvsSystem
             {
                 StateStream = stateStream,
                 // CMU14: ForceSendReliably = data.ForceSendReliably,
+                Feedback = data.SendFeedback, // CMU14
                 ForceSendReliably = data.Delivery != PvsDelivery.Unreliable,
                 CompressionContext = ctx
             };

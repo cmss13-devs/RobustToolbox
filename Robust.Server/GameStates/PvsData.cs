@@ -126,6 +126,7 @@ internal sealed class PvsSession(ICommonSession session, ResizableMemoryRegion<P
     // separately and allow one reliable recovery per confirmed baseline.
     public GameTick ConfirmedTick;
     public GameTick ConfirmedAt;
+    internal readonly MsgState.SendFeedback SendFeedback = new(); // CMU14
     public GameTick LastRecoveryFrom;
 
     /// <summary>
