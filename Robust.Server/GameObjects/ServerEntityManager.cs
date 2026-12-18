@@ -1,3 +1,4 @@
+using Unsafe = System.Runtime.CompilerServices.Unsafe; // CMU14
 using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
@@ -251,16 +252,35 @@ namespace Robust.Server.GameObjects
             _queue.Add((++_incomingMsgSequence, message));
         }
 
+        // CMU14: Only status changes create tracking. A reconnect can reuse a user ID.
+        internal static ref SequencedMessageState GetTrackedState(
+            ISharedPlayerManager players,
+            Dictionary<ICommonSession, SequencedMessageState> states,
+            INetChannel channel, out ICommonSession? player)
+        {
+            player = null;
+            if (!channel.IsConnected ||
+                !players.TryGetSessionByChannel(channel, out player) ||
+                !ReferenceEquals(player.Channel, channel))
+                return ref Unsafe.NullRef<SequencedMessageState>();
+
+            return ref CollectionsMarshal.GetValueRefOrNullRef(states, player);
+        }
+
         private void HandleInputCmds(MsgInputCmds message)
         {
-            if (!message.MsgChannel.IsConnected)
+            // CMU14: Discard stale messages before accessing sequence state.
+            // if (!message.MsgChannel.IsConnected)
+            // return;
+            //
+            // var player = _playerManager.GetSessionByChannel(message.MsgChannel);
+            // ref var state = ref CollectionsMarshal.GetValueRefOrAddDefault(
+            // _sequencedMessageStates,
+            // player,
+            // out _);
+            ref var state = ref GetTrackedState(_playerManager, _sequencedMessageStates, message.MsgChannel, out _);
+            if (Unsafe.IsNullRef(ref state))
                 return;
-
-            var player = _playerManager.GetSessionByChannel(message.MsgChannel);
-            ref var state = ref CollectionsMarshal.GetValueRefOrAddDefault(
-                _sequencedMessageStates,
-                player,
-                out _);
 
             // Commands repeat until acknowledged, so most are duplicates due to ping.
             var previous = message.PreviousSequence;
@@ -322,14 +342,21 @@ namespace Robust.Server.GameObjects
 
         private bool QueueEntityNetworkMessage(MsgEntity message)
         {
-            if (message.Sequence == 0 || !message.MsgChannel.IsConnected)
-                return true;
+            // CMU14: Discard stale messages before accessing sequence state.
+            // if (message.Sequence == 0 || !message.MsgChannel.IsConnected)
+            // return true;
+            //
+            // var player = _playerManager.GetSessionByChannel(message.MsgChannel);
+            // ref var state = ref CollectionsMarshal.GetValueRefOrAddDefault(
+            // _sequencedMessageStates,
+            // player,
+            // out _);
+            ref var state = ref GetTrackedState(_playerManager, _sequencedMessageStates, message.MsgChannel, out _);
+            if (Unsafe.IsNullRef(ref state))
+                return false;
 
-            var player = _playerManager.GetSessionByChannel(message.MsgChannel);
-            ref var state = ref CollectionsMarshal.GetValueRefOrAddDefault(
-                _sequencedMessageStates,
-                player,
-                out _);
+            if (message.Sequence == 0)
+                return true;
 
             // Preserve reliable stream order while still using SourceTick as the eligibility tick.
             return state.Queue(message);
@@ -337,21 +364,27 @@ namespace Robust.Server.GameObjects
 
         private void DispatchEntityNetworkMessage(MsgEntity message)
         {
-            // Don't try to retrieve the session if the client disconnected
-            if (!message.MsgChannel.IsConnected)
-            {
+            // CMU14: Discard stale messages before accessing sequence state.
+            // // Don't try to retrieve the session if the client disconnected
+            // if (!message.MsgChannel.IsConnected)
+            // {
+            // return;
+            // }
+            //
+            // var player = _playerManager.GetSessionByChannel(message.MsgChannel);
+            //
+            // if (message.Sequence != 0)
+            // {
+            // ref var state = ref CollectionsMarshal.GetValueRefOrAddDefault(
+            // _sequencedMessageStates,
+            // player,
+            // out _);
+            ref var state = ref GetTrackedState(_playerManager, _sequencedMessageStates, message.MsgChannel, out var player);
+            if (player == null || Unsafe.IsNullRef(ref state))
                 return;
-            }
-
-            var player = _playerManager.GetSessionByChannel(message.MsgChannel);
 
             if (message.Sequence != 0)
             {
-                ref var state = ref CollectionsMarshal.GetValueRefOrAddDefault(
-                    _sequencedMessageStates,
-                    player,
-                    out _);
-
                 // Stale queued messages must not overwrite newer input state.
                 if (!state.MarkProcessed(message.Sequence))
                     return;

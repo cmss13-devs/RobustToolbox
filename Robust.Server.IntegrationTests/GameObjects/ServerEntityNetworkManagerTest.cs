@@ -1,3 +1,6 @@
+// CMU14
+using System.Collections.Generic;
+using Robust.Shared.Player;
 using Moq;
 using NUnit.Framework;
 using Robust.Client.GameStates;
@@ -14,6 +17,32 @@ namespace Robust.Server.IntegrationTests.GameObjects
 {
     internal sealed class ServerEntityNetworkManagerTest
     {
+        // CMU14: stale channels must never create or mutate sequence tracking.
+        [Test]
+        public void TestTrackedSessionLifetime()
+        {
+            var players = new Mock<ISharedPlayerManager>();
+            var channel = Mock.Of<INetChannel>(c => c.IsConnected);
+            var states = new Dictionary<ICommonSession, ServerEntityManager.SequencedMessageState>();
+            bool Missing() => System.Runtime.CompilerServices.Unsafe.IsNullRef(
+                ref ServerEntityManager.GetTrackedState(players.Object, states, channel, out _));
+
+            Assert.That(Missing(), Is.True);
+            var session = new Mock<ICommonSession>();
+            ICommonSession? player = session.Object;
+            players.Setup(p => p.TryGetSessionByChannel(channel, out player)).Returns(true);
+            session.SetupGet(p => p.Channel).Returns(channel);
+            Assert.That(Missing(), Is.True);
+            Assert.That(states, Is.Empty);
+
+            states.Add(session.Object, default);
+            ref var state = ref ServerEntityManager.GetTrackedState(players.Object, states, channel, out _);
+            Assert.That(state.MarkProcessed(1), Is.True);
+            session.SetupGet(p => p.Channel).Returns(Mock.Of<INetChannel>());
+            Assert.That(Missing(), Is.True);
+            Assert.That(states[session.Object].LastProcessedSequence, Is.EqualTo(1));
+        }
+
         [Test]
         public void TestMessageSort()
         {
