@@ -1,3 +1,5 @@
+using System.Collections.Generic;
+using Robust.Shared.Player;
 using Moq;
 using NUnit.Framework;
 using Robust.Server.GameObjects;
@@ -11,6 +13,29 @@ namespace Robust.Server.IntegrationTests.GameObjects
 {
     internal sealed class ServerEntityNetworkManagerTest
     {
+        [Test]
+        public void TestSessionSequenceLifetime()
+        {
+            var channel = Mock.Of<INetChannel>();
+            var player = Mock.Of<ICommonSession>(p => p.Channel == channel);
+            var sequences = new Dictionary<ICommonSession, uint>();
+            var message = new MsgEntity { MsgChannel = channel, Sequence = 10 };
+
+            Assert.That(ServerEntityManager.TryRecordSequence(sequences, player, message), Is.False);
+            Assert.That(sequences, Is.Empty);
+
+            sequences.Add(player, 0);
+            Assert.That(ServerEntityManager.TryRecordSequence(sequences, player, message), Is.True);
+            message.Sequence = 0;
+            Assert.That(ServerEntityManager.TryRecordSequence(sequences, player, message), Is.True);
+            Assert.That(sequences[player], Is.EqualTo(10));
+
+            message.MsgChannel = Mock.Of<INetChannel>();
+            message.Sequence = 20;
+            Assert.That(ServerEntityManager.TryRecordSequence(sequences, player, message), Is.False);
+            Assert.That(sequences[player], Is.EqualTo(10));
+        }
+
         [Test]
         public void TestMessageSort()
         {
