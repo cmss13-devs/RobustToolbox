@@ -255,6 +255,9 @@ namespace Robust.UnitTesting
                 }
             }
 
+            // CMU14: simulate delivery loss after serialization on a single test server.
+            internal Func<NetMessage, bool>? DropOutgoing;
+
             public void ServerSendMessage(NetMessage message, INetChannel recipient)
             {
                 DebugTools.Assert(IsServer);
@@ -267,7 +270,10 @@ namespace Robust.UnitTesting
                 if (!channel.IsConnected)
                     throw new InvalidOperationException("Channel is not connected!");
 
-                channel.OtherChannel.TryWrite(SerializeNetMessage(message, channel.RemoteUid));
+                // CMU14: channel.OtherChannel.TryWrite(SerializeNetMessage(message, channel.RemoteUid));
+                var packet = SerializeNetMessage(message, channel.RemoteUid);
+                if (DropOutgoing?.Invoke(message) == true || !channel.OtherChannel.TryWrite(packet))
+                    ArrayPool<byte>.Shared.Return(packet.PooledNetBuffer);
             }
 
             public void ServerSendToMany(NetMessage message, List<INetChannel> recipients)

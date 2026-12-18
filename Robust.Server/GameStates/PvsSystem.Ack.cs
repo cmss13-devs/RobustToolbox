@@ -28,12 +28,25 @@ internal sealed partial class PvsSystem
 
         lock (PendingAcks)
         {
+            // CMU14: Even an ACK matching a synthetic baseline confirms delivery.
+            RecordConfirmation(sessionData, ackedTick, _gameTiming.CurTick);
+
             if (ackedTick <= sessionData.LastReceivedAck)
                 return;
 
             sessionData.LastReceivedAck = ackedTick;
             PendingAcks.Add(session);
         }
+    }
+
+    // CMU14: Duplicate and late ACKs must not restart the recovery timer.
+    internal static void RecordConfirmation(PvsSession session, GameTick ack, GameTick now)
+    {
+        if (ack <= session.ConfirmedTick || ack < session.LastReceivedAck || ack >= now)
+            return;
+
+        session.ConfirmedTick = ack;
+        session.ConfirmedAt = now;
     }
 
     /// <summary>

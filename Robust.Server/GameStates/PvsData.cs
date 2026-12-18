@@ -114,6 +114,11 @@ internal sealed class PvsSession(ICommonSession session, ResizableMemoryRegion<P
     /// </summary>
     public GameTick LastReceivedAck;
 
+    // CMU14: A reliable send advances LastReceivedAck before the client has received it.
+    // Only an actual client ACK can authorize another early recovery.
+    public GameTick ConfirmedTick;
+    public GameTick ConfirmedAt;
+
     /// <summary>
     /// Start tick for the time window of data that has to be sent to this player.
     /// </summary>
