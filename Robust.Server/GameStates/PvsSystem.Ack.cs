@@ -22,31 +22,36 @@ internal sealed partial class PvsSystem
     /// </summary>
     private void OnClientAck(ICommonSession session, GameTick ackedTick)
     {
-        DebugTools.Assert(ackedTick < _gameTiming.CurTick);
+        // CMU14: Validate the tick before changing either baseline.
+        // DebugTools.Assert(ackedTick < _gameTiming.CurTick);
         if (!PlayerData.TryGetValue(session, out var sessionData))
             return;
 
         lock (PendingAcks)
         {
-            // CMU14: Even an ACK matching a synthetic baseline confirms delivery.
-            RecordConfirmation(sessionData, ackedTick, _gameTiming.CurTick);
-
-            if (ackedTick <= sessionData.LastReceivedAck)
+            // CMU14: Confirming a forced send does not require a second history update.
+            // if (ackedTick <= sessionData.LastReceivedAck)
+            if (!TryAdvanceAck(sessionData, ackedTick, _gameTiming.CurTick))
                 return;
 
-            sessionData.LastReceivedAck = ackedTick;
+            // CMU14: sessionData.LastReceivedAck = ackedTick;
             PendingAcks.Add(session);
         }
     }
 
     // CMU14: Duplicate and late ACKs must not restart the recovery timer.
-    internal static void RecordConfirmation(PvsSession session, GameTick ack, GameTick now)
+    internal static bool TryAdvanceAck(PvsSession session, GameTick ack, GameTick now)
     {
         if (ack <= session.ConfirmedTick || ack < session.LastReceivedAck || ack >= now)
-            return;
+            return false;
 
         session.ConfirmedTick = ack;
         session.ConfirmedAt = now;
+        if (ack == session.LastReceivedAck)
+            return false;
+
+        session.LastReceivedAck = ack;
+        return true;
     }
 
     /// <summary>

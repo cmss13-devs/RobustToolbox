@@ -50,7 +50,8 @@ internal sealed partial class PvsSystem
             var msg = new MsgState
             {
                 StateStream = stateStream,
-                ForceSendReliably = data.ForceSendReliably,
+                // CMU14: ForceSendReliably = data.ForceSendReliably,
+                ForceSendReliably = data.Delivery != PvsDelivery.Unreliable,
                 CompressionContext = ctx
             };
 
@@ -67,6 +68,14 @@ internal sealed partial class PvsSystem
             // The channel can disconnect between our check and the network manager's check.
             if (msg.HasWritten && msg.ShouldSendReliably())
             {
+                // CMU14: The client may receive newer states while this one is in
+                // transit. Keep their base unchanged until a real ACK arrives.
+                if (data.Delivery == PvsDelivery.ReliableRecovery)
+                {
+                    data.LastRecoveryFrom = data.FromTick;
+                    return;
+                }
+
                 // Previously we pretty much always sent states reliably (due to size) which means any lost
                 // fragments meant the client choked as we have already assumed the lastreceivedack works so we had to wait
                 // for that one fragment to arrive.

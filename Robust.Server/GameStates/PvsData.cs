@@ -16,6 +16,14 @@ using Robust.Shared.Utility;
 
 namespace Robust.Server.GameStates;
 
+// CMU14: Only a forced send can advance the delta baseline before a client ACK.
+internal enum PvsDelivery : byte
+{
+    Unreliable,
+    ReliableRecovery,
+    Forced,
+}
+
 /// <summary>
 /// Class for storing session specific PVS data.
 /// </summary>
@@ -114,10 +122,11 @@ internal sealed class PvsSession(ICommonSession session, ResizableMemoryRegion<P
     /// </summary>
     public GameTick LastReceivedAck;
 
-    // CMU14: A reliable send advances LastReceivedAck before the client has received it.
-    // Only an actual client ACK can authorize another early recovery.
+    // CMU14: LastReceivedAck may include a forced send. Track actual client progress
+    // separately and allow one reliable recovery per confirmed baseline.
     public GameTick ConfirmedTick;
     public GameTick ConfirmedAt;
+    public GameTick LastRecoveryFrom;
 
     /// <summary>
     /// Start tick for the time window of data that has to be sent to this player.
@@ -150,9 +159,11 @@ internal sealed class PvsSession(ICommonSession session, ResizableMemoryRegion<P
     public bool StateSerializationFailed;
 
     /// <summary>
-    /// Whether we should force reliable sending of the <see cref="MsgState"/>.
+    /// CMU14: Delivery mode of the <see cref="MsgState"/> handed to the async send job.
     /// </summary>
-    public bool ForceSendReliably { get; set; }
+    // Whether we should force reliable sending of the <see cref="MsgState"/>.
+    // public bool ForceSendReliably { get; set; }
+    public PvsDelivery Delivery;
 
     /// <summary>
     /// Clears all stored game state data. This should only be used after the game state has been serialized.
