@@ -159,17 +159,20 @@ namespace Robust.Shared.Network.Messages
             MsgSize = buffer.LengthBytes;
         }
 
-        /// <summary>
-        ///     Whether this state is sent reliably. Only forced states are: full state requests, and states for a client
-        ///     that has not acked for <see cref="CVars.NetForceAckThreshold"/> ticks.
-        /// </summary>
-        /// <remarks>
-        ///     Every other state is sent unreliably. The issue is if we drop a fragment for a state then we can choke waiting for the next reliable one.
-        ///     Instead just keep sending the deltas from the last ack and one of them is likely to get through successfully before recovering the dropped packet.
-        /// </remarks>
+        // CMU14: Lidgren queues unreliable fragments individually in a 128-slot window.
+        // Leave half for in-flight updates. Reserve 32 bytes per fragment for the
+        // transport headers (5 fixed bytes, four varints and MTU rounding).
+        internal int DeliveryMtu = NetPeerConfiguration.kDefaultMTU;
+        private const int UnreliableFragmentBudget = 64;
+        private const int FragmentOverhead = 32;
+
+        // Both NetManager and PVS must use the same decision after WriteToBuffer.
+        // MsgSize includes the message ID and compressed data, but not encryption.
         public bool ShouldSendReliably()
         {
-            return ForceSendReliably;
+            return ForceSendReliably ||
+                   (long) MsgSize + NetEncryption.EncryptionOverhead >
+                   (long) UnreliableFragmentBudget * (DeliveryMtu - FragmentOverhead);
         }
 
         public override NetDeliveryMethod DeliveryMethod => ShouldSendReliably()
