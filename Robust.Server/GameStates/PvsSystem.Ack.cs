@@ -22,48 +22,18 @@ internal sealed partial class PvsSystem
     /// </summary>
     private void OnClientAck(ICommonSession session, GameTick ackedTick)
     {
-        // CMU14: Validate the tick before changing either baseline.
-        // DebugTools.Assert(ackedTick < _gameTiming.CurTick);
+        DebugTools.Assert(ackedTick < _gameTiming.CurTick);
         if (!PlayerData.TryGetValue(session, out var sessionData))
             return;
 
         lock (PendingAcks)
         {
-            // CMU14: Confirming a forced send does not require a second history update.
-            // if (ackedTick <= sessionData.LastReceivedAck)
-            if (!TryAdvanceAck(sessionData, ackedTick, _gameTiming.CurTick))
+            if (ackedTick <= sessionData.LastReceivedAck)
                 return;
 
-            // CMU14: sessionData.LastReceivedAck = ackedTick;
+            sessionData.LastReceivedAck = ackedTick;
             PendingAcks.Add(session);
         }
-    }
-
-    // CMU14: Duplicate and late ACKs must not restart the recovery timer.
-    internal static bool TryAdvanceAck(PvsSession session, GameTick ack, GameTick now)
-    {
-        // CMU14: a full snapshot can arrive after its much smaller dependent deltas.
-        if (ack != GameTick.Zero && ack == session.PendingFullReceipt && ack < now)
-            session.PendingFullReceipt = GameTick.Zero;
-
-        // CMU14: an older ACK can still prove that a paused client is draining
-        // its queue. Never rewind the delta baseline or count duplicates as progress.
-        if (ack > session.LastReceipt && ack < now)
-        {
-            session.LastReceipt = ack;
-            session.LastReceiptAt = now;
-        }
-
-        if (ack <= session.ConfirmedTick || ack < session.LastReceivedAck || ack >= now)
-            return false;
-
-        session.ConfirmedTick = ack;
-        session.ConfirmedAt = now;
-        if (ack == session.LastReceivedAck)
-            return false;
-
-        session.LastReceivedAck = ack;
-        return true;
     }
 
     /// <summary>

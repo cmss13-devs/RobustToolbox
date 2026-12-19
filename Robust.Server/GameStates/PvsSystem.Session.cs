@@ -58,51 +58,10 @@ internal sealed partial class PvsSystem
             session.PlayerStates,
             _deletedEntities);
 
-        // CMU14: retain the normal hard limit and recover earlier if ACK progress stops.
-        // session.ForceSendReliably = session.RequestedFull
-        //                                   || _gameTiming.CurTick > session.LastReceivedAck + (uint) ForceAckThreshold;
-        session.Delivery = SelectDelivery(session, _gameTiming.CurTick, _gameTiming.TickRate, ForceAckThreshold);
+        session.ForceSendReliably = session.RequestedFull
+                                          || _gameTiming.CurTick > session.LastReceivedAck + (uint) ForceAckThreshold;
 
         return state;
-    }
-
-    // CMU14: Early recovery uses the same delta baseline as the next unreliable
-    // updates, so any of them can get the client moving again first.
-    internal static PvsDelivery SelectDelivery(PvsSession session, GameTick now, ushort tickRate, int threshold)
-    {
-        if (session.RequestedFull || now > session.LastReceivedAck + (uint) threshold)
-            return PvsDelivery.Forced;
-
-        // CMU14: a saturated unreliable window can discard every large delta. Use the
-        // existing forced baseline path once the same baseline is at least six ticks old.
-        // CMU14: if (session.SendFeedback.NeedsRecovery && now > session.LastReceivedAck + 5u)
-        var localDrops = session.SendFeedback.ConsecutiveDrops;
-        if (localDrops >= 5 && now > session.LastReceivedAck + 5u)
-            return PvsDelivery.Forced;
-
-        if (session.ConfirmedTick != session.LastReceivedAck || session.LastRecoveryFrom == session.LastReceivedAck)
-            return PvsDelivery.Unreliable;
-
-        // CMU14: local rejections are known losses, independent of round-trip time.
-        // Retry once without advancing the client's baseline. A later delta can
-        // still be applied if it arrives before the reliable packet.
-        if (localDrops >= 2 && now >= session.ConfirmedAt + 2u)
-            return PvsDelivery.ReliableRecovery;
-
-        // Five missed updates at 30 Hz. Allow at least one round trip plus this grace
-        // period so a large but steadily advancing ACK delay does not cause retries.
-        var grace = (uint) Math.Max(2, (tickRate + 5) / 6);
-        if (now < session.ConfirmedAt + grace)
-            return PvsDelivery.Unreliable;
-
-        var ping = session.Channel.Ping;
-        if (ping < 0)
-            return PvsDelivery.Unreliable;
-
-        var roundTrip = (uint) ((ping * tickRate + 999) / 1000);
-        return now >= session.ConfirmedTick + roundTrip + grace
-            ? PvsDelivery.ReliableRecovery
-            : PvsDelivery.Unreliable;
     }
 
     private void UpdateSession(PvsSession session)

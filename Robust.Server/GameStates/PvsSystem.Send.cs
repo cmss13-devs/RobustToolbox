@@ -46,18 +46,11 @@ internal sealed partial class PvsSystem
             if (!data.Session.Channel.IsConnected)
                 return;
 
-            // CMU14: DebugTools.AssertNotEqual(stateStream, null);
-            // No packet was serialized for a paced session.
-            if (stateStream == null)
-                return;
+            DebugTools.AssertNotEqual(stateStream, null);
             var msg = new MsgState
             {
                 StateStream = stateStream,
-                // CMU14: ForceSendReliably = data.ForceSendReliably,
-                // CMU14: Feedback = data.SendFeedback,
-                // A separate reliable retry says nothing about the unreliable send window.
-                Feedback = data.Delivery == PvsDelivery.ReliableRecovery ? null : data.SendFeedback,
-                ForceSendReliably = data.Delivery != PvsDelivery.Unreliable,
+                ForceSendReliably = data.ForceSendReliably,
                 CompressionContext = ctx
             };
 
@@ -74,24 +67,13 @@ internal sealed partial class PvsSystem
             // The channel can disconnect between our check and the network manager's check.
             if (msg.HasWritten && msg.ShouldSendReliably())
             {
-                // CMU14: The client may receive newer states while this one is in
-                // transit. Keep their base unchanged until a real ACK arrives.
-                if (data.Delivery == PvsDelivery.ReliableRecovery)
-                {
-                    data.LastRecoveryFrom = data.FromTick;
-                    return;
-                }
-
+                // CMU14: #7306 reverted. Advance the baseline for both large and forced reliable states.
                 // Previously we pretty much always sent states reliably (due to size) which means any lost
                 // fragments meant the client choked as we have already assumed the lastreceivedack works so we had to wait
                 // for that one fragment to arrive.
-                // CMU14: data.RequestedFull = false;
+                data.RequestedFull = false;
                 lock (PendingAcks)
                 {
-                    // CMU14: publish the specific full-state tick with its synthetic ACK.
-                    if (data.RequestedFull)
-                        data.PendingFullReceipt = sendTick;
-                    data.RequestedFull = false;
                     data.LastReceivedAck = sendTick;
                     PendingAcks.Add(data.Session);
                 }

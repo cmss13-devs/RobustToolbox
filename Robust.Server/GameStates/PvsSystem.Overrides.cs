@@ -50,6 +50,7 @@ internal sealed partial class PvsSystem
         var mask = -1;
 
         // Ignore PVS budgets
+        /* CMU14: revert #7317 alongside reliable large game states.
         session.Budget = new()
         {
             NewLimit = int.MaxValue,
@@ -57,6 +58,8 @@ internal sealed partial class PvsSystem
             UnackedEnterLimit = int.MaxValue,
             UnackedEnterCarried = session.LastEnteringSent,
         };
+        */
+        session.Budget = new() { NewLimit = int.MaxValue, EnterLimit = int.MaxValue };
 
         var fromTick = session.FromTick;
         foreach (ref var ent in CollectionsMarshal.AsSpan(_cachedForceOverride))

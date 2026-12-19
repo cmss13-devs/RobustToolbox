@@ -246,6 +246,7 @@ internal sealed partial class PvsSystem
         // 2x or more times the normal entity creation budget.
         if (enteredSinceLastSent)
         {
+            /* CMU14: revert #7317 alongside reliable large game states.
             // Entities that entered in earlier states and aren't acked yet get resent regardless. Only hold back new
             // ones while too many are still unacked, which keeps state sizes bounded during a burst on high ping.
             // This is typically how games do it but also we're a lot laggier / heavier than a normal game (for nowTM).
@@ -255,6 +256,9 @@ internal sealed partial class PvsSystem
             {
                 return (entering, true);
             }
+            */
+            if (budget.NewCount >= budget.NewLimit || budget.EnterCount >= budget.EnterLimit)
+                return (entering, true);
 
             budget.EnterCount++;
 
@@ -262,8 +266,10 @@ internal sealed partial class PvsSystem
                 budget.NewCount++;
         }
 
+        /* CMU14: revert #7317 alongside reliable large game states.
         if (entering)
             budget.EnteringSent++;
+        */
 
         return (entering, false);
     }

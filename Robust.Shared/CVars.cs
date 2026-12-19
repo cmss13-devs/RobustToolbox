@@ -332,6 +332,7 @@ namespace Robust.Shared
         public static readonly CVarDef<int> NetPVSEntityEnterBudget =
             CVarDef.Create("net.pvs_enter_budget", 200, CVar.ARCHIVE | CVar.REPLICATED | CVar.CLIENT);
 
+        /* CMU14: revert #7317 alongside reliable large game states.
         /// <summary>
         /// Most entering entities a client can have unacknowledged at once. Game states are unreliable, so an entering
         /// entity is resent in every state until the client acks one containing it. Without a limit, a burst of entities
@@ -342,9 +343,8 @@ namespace Robust.Shared
         /// Values below <see cref="NetPVSEntityEnterBudget"/> also lower that budget.
         /// </remarks>
         public static readonly CVarDef<int> NetPvsUnackedEnterBudget =
-            // CMU14: Backport upstream #7326 for ten ticks of new entities at the default budget.
-            // CVarDef.Create("net.pvs_unacked_enter_budget", 250, CVar.ARCHIVE | CVar.SERVERONLY);
-            CVarDef.Create("net.pvs_unacked_enter_budget", 500, CVar.ARCHIVE | CVar.SERVERONLY);
+            CVarDef.Create("net.pvs_unacked_enter_budget", 250, CVar.ARCHIVE | CVar.SERVERONLY);
+        */
 
         /// <summary>
         /// The amount of pvs-exiting entities that a client will process in a single tick.

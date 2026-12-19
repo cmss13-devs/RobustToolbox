@@ -1,7 +1,6 @@
 using System.Collections.Generic;
 using System.Threading;
 using Robust.Shared.GameObjects;
-using Robust.Shared.GameStates;
 using Robust.Shared.Timing;
 
 namespace Robust.Server.GameStates;
@@ -11,31 +10,13 @@ internal sealed partial class PvsSystem
 {
     // Bound retained scratch per worker; additional entities use the ordinary component scan.
     private const int MaxComponentSelections = 512;
-    // CMU14: track the current pass, not every worker that ever serialized a state.
-    // ThreadLocal.Values allocates a copy each tick and retains retired workers' caches.
-    private readonly ThreadLocal<ComponentSelectionCache> _componentSelections = new(static () => new());
-    private readonly List<ComponentSelectionCache> _activeSelectionCaches = new();
+    private readonly ThreadLocal<ComponentSelectionCache> _componentSelections = new(static () => new(), true);
     private bool _componentSelectionActive;
 
     private sealed class ComponentSelectionCache
     {
-        public bool Active;
-        public readonly Dictionary<(IComponent Component, GameTick From), IComponentState> SharedStates = new();
         public readonly Dictionary<MetaDataComponent, ComponentSelection> Entries = new();
         public readonly Stack<ComponentSelection> Buffers = new();
-    }
-
-    private ComponentSelectionCache GetSelectionCache()
-    {
-        var cache = _componentSelections.Value!;
-        if (cache.Active)
-            return cache;
-
-        // Each worker owns its cache. Only registration is shared, once per pass.
-        lock (_activeSelectionCaches)
-            _activeSelectionCaches.Add(cache);
-        cache.Active = true;
-        return cache;
     }
 
     private sealed class ComponentSelection
@@ -51,7 +32,7 @@ internal sealed partial class PvsSystem
         if (!_componentSelectionActive || sendComponentList || fromTick <= meta.CreationTick)
             return meta.NetComponents;
 
-        var cache = GetSelectionCache();
+        var cache = _componentSelections.Value!;
         if (cache.Entries.TryGetValue(meta, out var selection))
         {
             // A more recent ACK can use this superset: the state loop still checks its own fromTick.
@@ -82,10 +63,10 @@ internal sealed partial class PvsSystem
 
     private void ClearComponentSelections()
     {
-        // CMU14: all workers have joined, including on the exceptional path.
-        foreach (var cache in _activeSelectionCaches)
+        CMUClearSharedStates(); // CMU14: payload and component-selection caches have the same pass lifetime.
+        // All workers have joined. Release entity/component references even if a worker is not used next tick.
+        foreach (var cache in _componentSelections.Values)
         {
-            cache.SharedStates.Clear();
             foreach (var selection in cache.Entries.Values)
             {
                 selection.Components.Clear();
@@ -93,9 +74,6 @@ internal sealed partial class PvsSystem
             }
 
             cache.Entries.Clear();
-            cache.Active = false;
         }
-
-        _activeSelectionCaches.Clear();
     }
 }

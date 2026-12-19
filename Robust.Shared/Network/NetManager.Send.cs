@@ -122,10 +122,6 @@ public sealed partial class NetManager
         channel.Encryption?.Encrypt(item.Message);
 
         var result = channel.Connection.Peer.SendMessage(item.Message, channel.Connection, item.Method, item.SequenceChannel);
-        // CMU14: count only local unreliable state drops, separately for each connection.
-        if (item.RobustMessage is Messages.MsgState state)
-            state.RecordSendResult(result);
-
         if (result is not (NetSendResult.Sent or NetSendResult.Queued))
         {
             // Logging stack trace here won't be useful as it'll likely be thread pooled on production scenarios.

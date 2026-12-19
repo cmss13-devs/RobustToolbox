@@ -16,14 +16,6 @@ using Robust.Shared.Utility;
 
 namespace Robust.Server.GameStates;
 
-// CMU14: Only a forced send can advance the delta baseline before a client ACK.
-internal enum PvsDelivery : byte
-{
-    Unreliable,
-    ReliableRecovery,
-    Forced,
-}
-
 /// <summary>
 /// Class for storing session specific PVS data.
 /// </summary>
@@ -99,9 +91,6 @@ internal sealed class PvsSession(ICommonSession session, ResizableMemoryRegion<P
     /// </summary>
     public TimeSpan FullStateRequestCooldownEnd;
 
-    // CMU14: later deltas can be acknowledged while a large reliable snapshot is in flight.
-    public GameTick PendingFullReceipt;
-
     /// <summary>
     /// List of entity states to send to the client.
     /// </summary>
@@ -115,25 +104,17 @@ internal sealed class PvsSession(ICommonSession session, ResizableMemoryRegion<P
     /// </summary>
     public PvsBudget Budget;
 
+    /* CMU14: revert #7317 alongside reliable large game states.
     /// <summary>
     /// <see cref="PvsBudget.EnteringSent"/> from the last state sent to this player.
     /// </summary>
     public int LastEnteringSent;
+    */
 
     /// <summary>
     /// The tick of the last acknowledged game state.
     /// </summary>
     public GameTick LastReceivedAck;
-
-    // CMU14: LastReceivedAck may include a forced send. Track actual client progress
-    // separately and allow one reliable recovery per confirmed baseline.
-    public GameTick ConfirmedTick;
-    public GameTick ConfirmedAt;
-    // CMU14: receipt progress is independent of the synthetic PVS delta baseline.
-    public GameTick LastReceipt;
-    public GameTick LastReceiptAt;
-    internal readonly MsgState.SendFeedback SendFeedback = new(); // CMU14
-    public GameTick LastRecoveryFrom;
 
     /// <summary>
     /// Start tick for the time window of data that has to be sent to this player.
@@ -166,11 +147,9 @@ internal sealed class PvsSession(ICommonSession session, ResizableMemoryRegion<P
     public bool StateSerializationFailed;
 
     /// <summary>
-    /// CMU14: Delivery mode of the <see cref="MsgState"/> handed to the async send job.
+    /// Whether we should force reliable sending of the <see cref="MsgState"/>.
     /// </summary>
-    // Whether we should force reliable sending of the <see cref="MsgState"/>.
-    // public bool ForceSendReliably { get; set; }
-    public PvsDelivery Delivery;
+    public bool ForceSendReliably { get; set; }
 
     /// <summary>
     /// Clears all stored game state data. This should only be used after the game state has been serialized.
@@ -297,6 +276,7 @@ internal struct PvsBudget
     public int EnterCount;
     public int NewCount;
 
+    /* CMU14: revert #7317 alongside reliable large game states.
     /// <summary>
     /// Most entering entities the client can have unacknowledged at once. Entering entities are resent in every state
     /// until the client acks one containing them, so without this a burst of them grows states with the client's ping.
@@ -312,4 +292,5 @@ internal struct PvsBudget
     /// Entering entities sent so far this tick, including resends.
     /// </summary>
     public int EnteringSent;
+    */
 }

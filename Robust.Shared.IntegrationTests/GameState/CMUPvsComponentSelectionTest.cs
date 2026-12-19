@@ -19,49 +19,6 @@ namespace Robust.UnitTesting.Shared.GameState;
 // CMU14: shared component selection must preserve recipient-specific state and ACK/lifecycle boundaries.
 public sealed class CMUPvsComponentSelectionTest : RobustIntegrationTest
 {
-    // CMU14: workers can retire during a long round. Cleanup must only touch this pass.
-    [Test]
-    public async Task CleanupDoesNotSnapshotRetiredWorkers()
-    {
-        using var server = StartServer(new ServerIntegrationOptions { Pool = false });
-        await server.WaitIdleAsync();
-        await server.WaitPost(() =>
-        {
-            var system = server.System<PvsSystem>();
-            const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
-            var get = typeof(PvsSystem).GetMethod("GetSelectionCache", flags)!.CreateDelegate<Func<object>>(system);
-            var clear = typeof(PvsSystem).GetMethod("ClearComponentSelections", flags)!.CreateDelegate<Action>(system);
-            var active = (System.Collections.ICollection) typeof(PvsSystem)
-                .GetField("_activeSelectionCaches", flags)!.GetValue(system)!;
-            var workers = Enumerable.Range(0, 8).Select(_ => new System.Threading.Thread(() =>
-            {
-                get();
-                get();
-            })).ToArray();
-            foreach (var thread in workers)
-                thread.Start();
-            foreach (var thread in workers)
-                thread.Join();
-            Assert.That(active.Count, Is.EqualTo(workers.Length));
-            clear();
-            Assert.That(active.Count, Is.Zero);
-            var first = get();
-            clear();
-            Assert.That(get(), Is.SameAs(first));
-            Assert.That(active.Count, Is.EqualTo(1));
-            clear();
-
-            var before = GC.GetAllocatedBytesForCurrentThread();
-            for (var i = 0; i < 100; i++)
-            {
-                get();
-                clear();
-            }
-            var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
-            Assert.That(allocated, Is.Zero);
-        });
-    }
-
     [Test]
     public async Task TwoObserversReceiveChangesAcrossSerializationPasses()
     {

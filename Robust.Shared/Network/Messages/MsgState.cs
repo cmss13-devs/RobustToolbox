@@ -13,6 +13,10 @@ namespace Robust.Shared.Network.Messages
 {
     public sealed class MsgState : NetMessage
     {
+        // CMU14: restore the pre-#7306 cutoff. The unreliable window can drop part
+        // of a single large state before the network thread drains the queue.
+        public const int ReliableThreshold = NetPeerConfiguration.kDefaultMTU - 20;
+
         // If a state is larger than this, we will compress it
         // TODO PVS make this a cvar
         // TODO PVS figure out optimal value
@@ -27,28 +31,6 @@ namespace Robust.Shared.Network.Messages
         public ZStdCompressionContext CompressionContext;
 
         internal bool HasWritten;
-
-        // CMU14: local send feedback only. Encryption workers can finish after the PVS job.
-        internal sealed class SendFeedback
-        {
-            private int _drops;
-            // CMU14: internal bool NeedsRecovery => System.Threading.Volatile.Read(ref _drops) >= 5;
-            internal int ConsecutiveDrops => System.Threading.Volatile.Read(ref _drops);
-
-            internal void Record(bool dropped)
-            {
-                if (dropped)
-                    System.Threading.Interlocked.Increment(ref _drops);
-                else
-                    System.Threading.Interlocked.Exchange(ref _drops, 0);
-            }
-        }
-
-        internal SendFeedback Feedback;
-        internal void RecordSendResult(NetSendResult result)
-        {
-            Feedback?.Record(result == NetSendResult.Dropped && !ShouldSendReliably());
-        }
 
         internal bool ForceSendReliably;
 
@@ -181,6 +163,7 @@ namespace Robust.Shared.Network.Messages
             MsgSize = buffer.LengthBytes;
         }
 
+        /* CMU14: revert #7306.
         /// <summary>
         ///     Whether this state is sent reliably. Only forced states are: full state requests, and states for a client
         ///     that has not acked for <see cref="CVars.NetForceAckThreshold"/> ticks.
@@ -189,9 +172,13 @@ namespace Robust.Shared.Network.Messages
         ///     Every other state is sent unreliably. The issue is if we drop a fragment for a state then we can choke waiting for the next reliable one.
         ///     Instead just keep sending the deltas from the last ack and one of them is likely to get through successfully before recovering the dropped packet.
         /// </remarks>
+        */
+        /// <summary>Use the final serialized size, including compression, to select delivery.</summary>
         public bool ShouldSendReliably()
         {
-            return ForceSendReliably;
+            // CMU14: return ForceSendReliably;
+            DebugTools.Assert(HasWritten, "Attempted to determine sending method before determining packet size.");
+            return ForceSendReliably || MsgSize > ReliableThreshold;
         }
 
         public override NetDeliveryMethod DeliveryMethod => ShouldSendReliably()

@@ -60,10 +60,12 @@ internal sealed partial class PvsSystem : EntitySystem
     /// </summary>
     public bool CullingEnabled { get; private set; }
 
+    /* CMU14: revert #7317 alongside reliable large game states.
     /// <summary>
     /// <see cref="CVars.NetPvsUnackedEnterBudget"/>.
     /// </summary>
     private int _unackedEnterBudget;
+    */
 
     /// <summary>
     /// Size of the side of the view bounds square. Related to <see cref="CVars.NetMaxUpdateRange"/>
@@ -161,7 +163,7 @@ internal sealed partial class PvsSystem : EntitySystem
         Subs.CVar(_configManager, CVars.NetMaxUpdateRange, OnViewsizeChanged, true);
         Subs.CVar(_configManager, CVars.NetPvsPriorityRange, OnPriorityRangeChanged, true);
         Subs.CVar(_configManager, CVars.NetForceAckThreshold, OnForceAckChanged, true);
-        Subs.CVar(_configManager, CVars.NetPvsUnackedEnterBudget, v => _unackedEnterBudget = v, true);
+        // CMU14: revert #7317. Subs.CVar(_configManager, CVars.NetPvsUnackedEnterBudget, v => _unackedEnterBudget = v, true);
         Subs.CVar(_configManager, CVars.NetPvsAsync, OnAsyncChanged, true);
         Subs.CVar(_configManager, CVars.NetPvsCompressLevel, ResetParallelism, true);
 
@@ -193,7 +195,7 @@ internal sealed partial class PvsSystem : EntitySystem
         ShutdownDirty();
         _componentChangeLists.Dispose(); // CMU14: release worker caches when this world shuts down.
         _componentSelections.Dispose(); // CMU14: release component-selection scratch with this world.
-        // _cmuSharedStates.Dispose(); // CMU14: now owned by _componentSelections.
+        _cmuSharedStates.Dispose(); // CMU14
         _cmuEntityStates.Dispose(); // CMU14
         _getStateHandlers = null;
     }
@@ -343,7 +345,7 @@ internal sealed partial class PvsSystem : EntitySystem
             session.Budget.EnterLimit = CVars.NetPVSEntityEnterBudget.DefaultValue;
         }
 
-        session.Budget.UnackedEnterLimit = _unackedEnterBudget;
+        // CMU14: revert #7317. session.Budget.UnackedEnterLimit = _unackedEnterBudget;
 
         // Process all PVS overrides.
         AddAllOverrides(session);
@@ -355,8 +357,10 @@ internal sealed partial class PvsSystem : EntitySystem
         VerifySessionData(session);
 #endif
 
+        /* CMU14: revert #7317 alongside reliable large game states.
         // A full state is sent reliably and counts as acked on send so ignore those.
         session.LastEnteringSent = session.RequestedFull ? 0 : session.Budget.EnteringSent;
+        */
 
         var toSend = session.ToSend!;
         session.ToSend = null;
