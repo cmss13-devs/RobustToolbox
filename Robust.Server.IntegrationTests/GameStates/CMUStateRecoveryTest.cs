@@ -19,6 +19,99 @@ namespace Robust.UnitTesting.Server.GameStates;
 [TestFixture]
 public sealed class CMUStateRecoveryTest : RobustIntegrationTest
 {
+    // CMU14: a paused client drains queued packets before it can run its first application tick.
+    [TestCase(60, 750)]
+    [TestCase(5, 1050)]
+    public async Task PausedClientResumesWithoutOverflowOrLostMovement(int threshold, int ticks)
+    {
+        await using var pair = await StartConnectedPair();
+        var (client, server) = pair;
+        await RunTicksSync(server, client, 10);
+        var net = server.ResolveDependency<IntegrationNetManager>();
+        var states = server.ResolveDependency<IServerGameStateManager>();
+        var entities = server.ResolveDependency<IEntityManager>();
+        var viewer = server.ResolveDependency<ISharedPlayerManager>().Sessions.Single();
+        EntityUid other = default;
+        await server.WaitPost(() =>
+        {
+            server.CfgMan.SetCVar(CVars.NetPvsAsync, false);
+            server.CfgMan.SetCVar(CVars.NetForceAckThreshold, threshold);
+            var map = server.System<SharedMapSystem>().CreateMap(out _);
+            var origin = new EntityCoordinates(map, Vector2.Zero);
+            server.PlayerMan.SetAttachedEntity(viewer, entities.SpawnAttachedTo(null, origin));
+            server.PlayerMan.JoinGame(viewer);
+            other = entities.SpawnAttachedTo(null, origin);
+        });
+        await RunTicksSync(server, client, 20);
+        var id = entities.GetNetEntity(other);
+        var requests = 0;
+        var sent = 0;
+        await server.WaitPost(() =>
+        {
+            states.ClientRequestFull += (_, _, _) => requests++;
+            net.DropOutgoing = message =>
+            {
+                if (message is MsgState)
+                    sent++;
+                return false;
+            };
+        });
+        await server.WaitRunTicks(ticks - 50);
+        await server.WaitPost(() => server.System<SharedTransformSystem>().SetLocalPosition(other, Vector2.One));
+        await server.WaitRunTicks(50);
+        var backlog = sent;
+        await client.WaitRunTicks(1);
+        var processor = client.ResolveDependency<Robust.Client.GameStates.IClientGameStateManager>();
+        TestContext.Out.WriteLine($"Sent {backlog}, buffered {processor.StateCount}, applicable {processor.GetApplicableStateCount()}");
+        await RunTicksSync(server, client, 30);
+        Assert.That(requests, Is.Zero, "Resuming should not overflow the stock client buffer.");
+        Assert.That(backlog, Is.LessThan(512));
+        Assert.That(sent - backlog, Is.GreaterThanOrEqualTo(28), "ACK progress restores normal sends.");
+        var clientEntities = client.ResolveDependency<IEntityManager>();
+        var transform = clientEntities.GetComponent<TransformComponent>(clientEntities.GetEntity(id));
+        Assert.That(transform.LocalPosition, Is.EqualTo(Vector2.One));
+    }
+
+    // CMU14: receipt progress must be isolated by connection and independent of forced baselines.
+    [Test]
+    public void OnlyRealReceiptProgressEndsPacing()
+    {
+        using var memory = new ResizableMemoryRegion<PvsData>(3, 3);
+        var stalled = Create(memory, 50);
+        var other = Create(memory, 50);
+        PvsSystem.TryAdvanceAck(stalled, new(100), new(101));
+        stalled.LastReceivedAck = new(160);
+        Assert.That(PvsSystem.TryAdvanceAck(stalled, new(100), new(161)), Is.False);
+        Assert.That(PvsSystem.TryAdvanceAck(stalled, new(162), new(161)), Is.False);
+        Assert.That(PvsSystem.PaceUnacknowledgedStates(stalled, new(161), 30), Is.True);
+        Assert.That(PvsSystem.PaceUnacknowledgedStates(other, new(161), 30), Is.False);
+        stalled.Delivery = PvsDelivery.Forced;
+        Assert.That(PvsSystem.PaceUnacknowledgedStates(stalled, new(161), 30), Is.False);
+        stalled.Delivery = PvsDelivery.ReliableRecovery;
+        Assert.That(PvsSystem.PaceUnacknowledgedStates(stalled, new(161), 30), Is.False);
+        stalled.Delivery = PvsDelivery.Unreliable;
+        Assert.That(PvsSystem.TryAdvanceAck(stalled, new(152), new(162)), Is.False);
+        Assert.That(PvsSystem.PaceUnacknowledgedStates(stalled, new(162), 30), Is.False);
+        Assert.That(stalled.LastReceivedAck, Is.EqualTo(new GameTick(160)));
+    }
+
+    // CMU14: a later delta can arrive first, and the full-state ACK can itself be lost.
+    [Test]
+    public void DelayedFullReceiptDoesNotRewindNewerDeltas()
+    {
+        using var memory = new ResizableMemoryRegion<PvsData>(3, 3);
+        var session = Create(memory, 50);
+        session.PendingFullReceipt = new(100);
+        PvsSystem.TryAdvanceAck(session, new(130), new(131));
+        Assert.That(PvsSystem.PaceUnacknowledgedStates(session, new(131), 30), Is.True);
+        Assert.That(PvsSystem.TryAdvanceAck(session, new(100), new(132)), Is.False);
+        Assert.That(PvsSystem.PaceUnacknowledgedStates(session, new(132), 30), Is.False);
+        Assert.That(session.LastReceivedAck, Is.EqualTo(new GameTick(130)));
+        session.PendingFullReceipt = new(150);
+        PvsSystem.TryAdvanceAck(session, new(299), new(300));
+        Assert.That(PvsSystem.PaceUnacknowledgedStates(session, new(300), 30), Is.False);
+    }
+
     private static PvsSession Create(ResizableMemoryRegion<PvsData> memory, short ping)
     {
         var channel = Mock.Of<INetChannel>(c => c.Ping == ping);

@@ -85,6 +85,11 @@ internal sealed partial class PvsSystem
             // ReSharper disable once ConditionIsAlwaysTrueOrFalseAccordingToNullableAPIContract
             if (data.Session.Channel is not DummyChannel)
             {
+                // CMU14: keep visibility, leave and deletion bookkeeping running every tick.
+                // Only omit ordinary packets, exactly as for an unreliable network loss.
+                if (PaceUnacknowledgedStates(data, _gameTiming.CurTick, _gameTiming.TickRate))
+                    return;
+
                 data.StateStream = RobustMemoryManager.GetMemoryStream();
                 _serializer.SerializeDirect(data.StateStream, state);
             }
@@ -117,5 +122,25 @@ internal sealed partial class PvsSystem
             ClearSessionState(data);
         }
         // CMU14 End
+    }
+
+    // CMU14: a suspended client receives its whole backlog before applying a tick.
+    // Once real ACKs stop for two seconds, send at most four ordinary probes/sec
+    // to stay below the stock buffer limit. Full and reliable recovery always pass.
+    internal static bool PaceUnacknowledgedStates(PvsSession session, GameTick now, ushort tickRate)
+    {
+        if (session.Delivery != PvsDelivery.Unreliable)
+            return false;
+
+        var noReceipts = session.LastReceiptAt != GameTick.Zero && now >= session.LastReceiptAt + 2u * tickRate;
+        // Later deltas can overtake a large snapshot. Leave room for its fragments, but
+        // bound the slowdown in case the snapshot arrived and only its ACK was lost.
+        var full = session.PendingFullReceipt;
+        var waitingForSnapshot = full != GameTick.Zero && now >= full + tickRate && now < full + 5u * tickRate;
+        if (!noReceipts && !waitingForSnapshot)
+            return false;
+
+        var interval = Math.Max(1u, (tickRate + 3u) / 4u);
+        return now.Value % interval != 0;
     }
 }

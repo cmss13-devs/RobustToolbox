@@ -99,6 +99,9 @@ internal sealed class PvsSession(ICommonSession session, ResizableMemoryRegion<P
     /// </summary>
     public TimeSpan FullStateRequestCooldownEnd;
 
+    // CMU14: later deltas can be acknowledged while a large reliable snapshot is in flight.
+    public GameTick PendingFullReceipt;
+
     /// <summary>
     /// List of entity states to send to the client.
     /// </summary>
@@ -126,6 +129,9 @@ internal sealed class PvsSession(ICommonSession session, ResizableMemoryRegion<P
     // separately and allow one reliable recovery per confirmed baseline.
     public GameTick ConfirmedTick;
     public GameTick ConfirmedAt;
+    // CMU14: receipt progress is independent of the synthetic PVS delta baseline.
+    public GameTick LastReceipt;
+    public GameTick LastReceiptAt;
     internal readonly MsgState.SendFeedback SendFeedback = new(); // CMU14
     public GameTick LastRecoveryFrom;
 

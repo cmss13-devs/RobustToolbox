@@ -46,7 +46,10 @@ internal sealed partial class PvsSystem
             if (!data.Session.Channel.IsConnected)
                 return;
 
-            DebugTools.AssertNotEqual(stateStream, null);
+            // CMU14: DebugTools.AssertNotEqual(stateStream, null);
+            // No packet was serialized for a paced session.
+            if (stateStream == null)
+                return;
             var msg = new MsgState
             {
                 StateStream = stateStream,
@@ -82,9 +85,13 @@ internal sealed partial class PvsSystem
                 // Previously we pretty much always sent states reliably (due to size) which means any lost
                 // fragments meant the client choked as we have already assumed the lastreceivedack works so we had to wait
                 // for that one fragment to arrive.
-                data.RequestedFull = false;
+                // CMU14: data.RequestedFull = false;
                 lock (PendingAcks)
                 {
+                    // CMU14: publish the specific full-state tick with its synthetic ACK.
+                    if (data.RequestedFull)
+                        data.PendingFullReceipt = sendTick;
+                    data.RequestedFull = false;
                     data.LastReceivedAck = sendTick;
                     PendingAcks.Add(data.Session);
                 }

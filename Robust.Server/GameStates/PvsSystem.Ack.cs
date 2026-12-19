@@ -42,6 +42,18 @@ internal sealed partial class PvsSystem
     // CMU14: Duplicate and late ACKs must not restart the recovery timer.
     internal static bool TryAdvanceAck(PvsSession session, GameTick ack, GameTick now)
     {
+        // CMU14: a full snapshot can arrive after its much smaller dependent deltas.
+        if (ack != GameTick.Zero && ack == session.PendingFullReceipt && ack < now)
+            session.PendingFullReceipt = GameTick.Zero;
+
+        // CMU14: an older ACK can still prove that a paused client is draining
+        // its queue. Never rewind the delta baseline or count duplicates as progress.
+        if (ack > session.LastReceipt && ack < now)
+        {
+            session.LastReceipt = ack;
+            session.LastReceiptAt = now;
+        }
+
         if (ack <= session.ConfirmedTick || ack < session.LastReceivedAck || ack >= now)
             return false;
 
