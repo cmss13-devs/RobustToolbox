@@ -51,7 +51,9 @@ internal sealed partial class PvsSystem
             {
                 StateStream = stateStream,
                 // CMU14: ForceSendReliably = data.ForceSendReliably,
-                Feedback = data.SendFeedback, // CMU14
+                // CMU14: Feedback = data.SendFeedback,
+                // A separate reliable retry says nothing about the unreliable send window.
+                Feedback = data.Delivery == PvsDelivery.ReliableRecovery ? null : data.SendFeedback,
                 ForceSendReliably = data.Delivery != PvsDelivery.Unreliable,
                 CompressionContext = ctx
             };

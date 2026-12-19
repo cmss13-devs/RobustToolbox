@@ -32,7 +32,8 @@ namespace Robust.Shared.Network.Messages
         internal sealed class SendFeedback
         {
             private int _drops;
-            internal bool NeedsRecovery => System.Threading.Volatile.Read(ref _drops) >= 5;
+            // CMU14: internal bool NeedsRecovery => System.Threading.Volatile.Read(ref _drops) >= 5;
+            internal int ConsecutiveDrops => System.Threading.Volatile.Read(ref _drops);
 
             internal void Record(bool dropped)
             {

@@ -44,6 +44,23 @@ public sealed class CMUStateRecoveryTest : RobustIntegrationTest
         Assert.That(PvsSystem.SelectDelivery(session, new(107), 30, 60), Is.EqualTo(PvsDelivery.Unreliable));
     }
 
+    // CMU14: ordinary ACK progress must still suppress early retries on slow links.
+    [Test]
+    public void LocalRetryRequiresStalledAckAndRunsOncePerConfirmedBaseline()
+    {
+        using var memory = new ResizableMemoryRegion<PvsData>(3, 3);
+        var session = Create(memory, 300);
+        PvsSystem.TryAdvanceAck(session, new(100), new(109));
+        session.SendFeedback.Record(true);
+        Assert.That(PvsSystem.SelectDelivery(session, new(111), 30, 60), Is.EqualTo(PvsDelivery.Unreliable));
+        session.SendFeedback.Record(true);
+        PvsSystem.TryAdvanceAck(session, new(101), new(111));
+        Assert.That(PvsSystem.SelectDelivery(session, new(112), 30, 60), Is.EqualTo(PvsDelivery.Unreliable));
+        Assert.That(PvsSystem.SelectDelivery(session, new(113), 30, 60), Is.EqualTo(PvsDelivery.ReliableRecovery));
+        session.LastRecoveryFrom = session.LastReceivedAck;
+        Assert.That(PvsSystem.SelectDelivery(session, new(114), 30, 60), Is.EqualTo(PvsDelivery.Unreliable));
+    }
+
     [TestCase(30, 5)]
     [TestCase(60, 10)]
     public void LostBurstTriggersOneRecoveryUntilConfirmed(int rate, int grace)
@@ -102,7 +119,9 @@ public sealed class CMUStateRecoveryTest : RobustIntegrationTest
     [TestCase(15, false, 2)] // Only reliable recovery packets get through.
     [TestCase(15, true, 1)]  // No ACKs at all. Do not flood the connection with retries.
     // CMU14: local saturation immediately, or after losing the first recovery in transit.
-    [TestCase(15, false, 1, true)]
+    // CMU14: [TestCase(15, false, 1, true)]
+    [TestCase(15, false, 2, true)]
+    [TestCase(2, false, 1, true)] // The next ordinary delta must work even if the retry is delayed.
     [TestCase(15, true, 2, true)]
     public async Task ClientReceivesMovementAfterDroppedDeltas(int lostTicks, bool withholdRecovery, int expectedReliable,
         bool localDrops = false)
@@ -147,13 +166,13 @@ public sealed class CMUStateRecoveryTest : RobustIntegrationTest
                     // Lose packets in transit until the ordinary recovery, if requested.
                     // Then reject unreliable sends locally until the forced baseline arrives.
                     var blocked = !withholdRecovery || reliable > 0;
-                    var rejected = blocked && forced == 0 && !state.ShouldSendReliably();
+                    var rejected = blocked && forced == 0 && sent <= lostTicks && !state.ShouldSendReliably();
                     state.RecordSendResult(rejected ? NetSendResult.Dropped : NetSendResult.Sent);
                     if (pvs.Delivery == PvsDelivery.Forced)
                         forced++;
                     if (state.ShouldSendReliably())
                         reliable++;
-                    return forced == 0;
+                    return forced == 0 && (sent <= lostTicks || state.ShouldSendReliably());
                 }
 
                 if (state.ShouldSendReliably())
@@ -171,7 +190,7 @@ public sealed class CMUStateRecoveryTest : RobustIntegrationTest
         Assert.That(reliable, Is.EqualTo(expectedReliable));
         if (localDrops) // CMU14
         {
-            Assert.That(forced, Is.EqualTo(1));
+            Assert.That(forced, Is.EqualTo(lostTicks == 2 ? 0 : 1));
             await RunTicksSync(server, client, 10);
         }
         else if (withholdRecovery && lostTicks == sent)

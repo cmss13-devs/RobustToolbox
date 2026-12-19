@@ -75,11 +75,19 @@ internal sealed partial class PvsSystem
 
         // CMU14: a saturated unreliable window can discard every large delta. Use the
         // existing forced baseline path once the same baseline is at least six ticks old.
-        if (session.SendFeedback.NeedsRecovery && now > session.LastReceivedAck + 5u)
+        // CMU14: if (session.SendFeedback.NeedsRecovery && now > session.LastReceivedAck + 5u)
+        var localDrops = session.SendFeedback.ConsecutiveDrops;
+        if (localDrops >= 5 && now > session.LastReceivedAck + 5u)
             return PvsDelivery.Forced;
 
         if (session.ConfirmedTick != session.LastReceivedAck || session.LastRecoveryFrom == session.LastReceivedAck)
             return PvsDelivery.Unreliable;
+
+        // CMU14: local rejections are known losses, independent of round-trip time.
+        // Retry once without advancing the client's baseline. A later delta can
+        // still be applied if it arrives before the reliable packet.
+        if (localDrops >= 2 && now >= session.ConfirmedAt + 2u)
+            return PvsDelivery.ReliableRecovery;
 
         // Five missed updates at 30 Hz. Allow at least one round trip plus this grace
         // period so a large but steadily advancing ACK delay does not cause retries.
