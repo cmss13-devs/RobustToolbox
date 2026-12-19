@@ -193,7 +193,7 @@ internal sealed partial class PvsSystem : EntitySystem
         ShutdownDirty();
         _componentChangeLists.Dispose(); // CMU14: release worker caches when this world shuts down.
         _componentSelections.Dispose(); // CMU14: release component-selection scratch with this world.
-        _cmuSharedStates.Dispose(); // CMU14
+        // _cmuSharedStates.Dispose(); // CMU14: now owned by _componentSelections.
         _cmuEntityStates.Dispose(); // CMU14
         _getStateHandlers = null;
     }
